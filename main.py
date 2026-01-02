@@ -1,10 +1,13 @@
 # main.py
 from fastapi import FastAPI, File, UploadFile, Form
-import os
-import json
-import numpy as np
-from datetime import datetime
+from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 import shutil
+import os
+import face_recognition
+import numpy as np
+import json
+from datetime import datetime
 
 from utils.face_utils import (
     get_embedding_from_image_bytes,
@@ -15,6 +18,14 @@ app = FastAPI(
     title="Face Recognition API",
     description="Absensi Wajah (DeepFace + FaceNet)",
     version="1.0.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Boleh diakses dari mana saja (Bintang = Semua)
+    allow_credentials=True,
+    allow_methods=["*"],  # Boleh method apa aja (GET, POST, dll)
+    allow_headers=["*"],  # Boleh header apa aja
 )
 
 # =====================================================
