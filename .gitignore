@@ -1,0 +1,16 @@
+# --- Python Wajib ---
+__pycache__/
+*.pyc
+venv/
+.env
+
+# --- Project Khusus Lu ---
+# Folder installan dlib manual (gak perlu diupload, berat)
+Dlib_Windows_Python3.x/
+
+# File sampah sistem
+.DS_Store
+Thumbs.db
+
+# Kalau lu mau rahasiain client_secret (tapi kalau buat belajar upload aja gpp)
+# client_secrets.json
