@@ -5,7 +5,8 @@ numpy<2
 opencv-python-headless<4.11
 cmake
 dlib-bin
-face-recognition
 pydrive
 pillow
 requests
+click
+face_recognition_models
