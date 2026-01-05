@@ -10,19 +10,15 @@ def process_image_array(pil_img):
     if pil_img.mode != 'RGB':
         pil_img = pil_img.convert('RGB')
     
-    # 2. FIX ROTASI
+    # 2. FIX ROTASI (Penting buat upload dari HP/Flutter)
     pil_img = ImageOps.exif_transpose(pil_img)
 
-    # 3. RESIZE (PENTING! Biar dlib gak error baca size aneh)
-    # Kita kecilin jadi max lebar/tinggi 800px
+    # 3. RESIZE 
+    # Max 800px cukup untuk akurasi tinggi tapi tetap cepat
     pil_img.thumbnail((800, 800))
 
     # 4. Jadiin Array
     img_arr = np.array(pil_img)
-
-    # 5. Debug dikit
-    # print(f"Processing size: {img_arr.shape}")
-
     return img_arr
 
 def get_embedding_from_image_path(image_path):
@@ -33,8 +29,11 @@ def get_embedding_from_image_path(image_path):
         pil_img = Image.open(image_path)
         img_arr = process_image_array(pil_img)
         
-        # Deteksi
-        encodings = face_recognition.face_encodings(img_arr)
+        # [OPTIMASI DISINI]
+        # num_jitters=10 (Defaultnya 1). 
+        # Angka lebih tinggi = lebih akurat tapi sedikit lebih lambat.
+        # model='small' atau 'large' (default large).
+        encodings = face_recognition.face_encodings(img_arr, num_jitters=10)
         
         if len(encodings) > 0:
             return encodings[0]
@@ -51,7 +50,10 @@ def get_embedding_from_image_bytes(image_bytes):
         pil_img = Image.open(io.BytesIO(image_bytes))
         img_arr = process_image_array(pil_img)
         
-        encodings = face_recognition.face_encodings(img_arr)
+        # [OPTIMASI DISINI JUGA]
+        # Tambahkan num_jitters=10
+        encodings = face_recognition.face_encodings(img_arr, num_jitters=10)
+        
         if len(encodings) > 0:
             return encodings[0]
         return None

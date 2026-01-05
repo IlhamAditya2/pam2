@@ -1,12 +1,11 @@
-# main.py
 from fastapi import FastAPI, File, UploadFile, Form
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 import shutil
 import os
-import face_recognition
 import numpy as np
 import json
+import uuid  # Tambahan untuk generate ID unik
 from datetime import datetime
 
 from utils.face_utils import (
@@ -14,18 +13,14 @@ from utils.face_utils import (
     get_embedding_from_image_path
 )
 
-app = FastAPI(
-    title="Face Recognition API",
-    description="Absensi Wajah (DeepFace + FaceNet)",
-    version="1.0.0"
-)
+app = FastAPI(title="Face Recognition API", description="Absensi Wajah Lebih Akurat")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Boleh diakses dari mana saja (Bintang = Semua)
+    allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"],  # Boleh method apa aja (GET, POST, dll)
-    allow_headers=["*"],  # Boleh header apa aja
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # =====================================================
@@ -35,68 +30,64 @@ database = {}
 DATASET_DIR = "dataset"
 EMB_FILE = "embeddings.json"
 
-
-# =====================================================
-# LOAD DATABASE
-# =====================================================
 def load_database():
     if not os.path.exists(EMB_FILE):
         return {}
-    with open(EMB_FILE, "r") as f:
-        return json.load(f)
+    try:
+        with open(EMB_FILE, "r") as f:
+            return json.load(f)
+    except:
+        return {}
 
-
-# =====================================================
-# SAVE DATABASE
-# =====================================================
 def save_database(db):
     with open(EMB_FILE, "w") as f:
         json.dump(db, f)
 
-
-# =====================================================
-# STARTUP
-# =====================================================
 @app.on_event("startup")
 def startup_event():
     global database
     os.makedirs(DATASET_DIR, exist_ok=True)
     database = load_database()
-    print("🚀 API READY")
-    print("👤 User terdaftar:", list(database.keys()))
-
+    print(f"🚀 API READY. User terdaftar: {len(database)}")
 
 # =====================================================
-# REGISTER WAJAH
+# REGISTER WAJAH (FIXED)
 # =====================================================
 @app.post("/register", summary="Daftarkan wajah baru")
 async def register_face(
-    name: str = Form(...),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    name: str = Form(None)  # <--- JADI OPSIONAL (Boleh kosong)
 ):
     global database
 
-    user_folder = os.path.join(DATASET_DIR, name)
-    os.makedirs(user_folder, exist_ok=True)
-
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    img_path = os.path.join(user_folder, f"{timestamp}.jpg")
-
-    # Simpan foto
-    with open(img_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-
-    # Ambil embedding
-    emb = get_embedding_from_image_path(img_path)
+    # 1. Cek Wajah Dulu sebelum simpan
+    img_bytes = await file.read()
+    emb = get_embedding_from_image_bytes(img_bytes)
 
     if emb is None:
-        return {
+        return JSONResponse(content={
             "status": "failed",
-            "message": "Wajah tidak terdeteksi"
-        }
+            "message": "Wajah tidak terdeteksi! Pastikan pencahayaan cukup."
+        }, status_code=400)
 
-    # Update database
+    # 2. Jika nama kosong, buat ID otomatis
+    if not name:
+        # Generate ID unik: user_a1b2c3d4
+        unique_id = str(uuid.uuid4())[:8]
+        name = f"user_{unique_id}"
+
+    # 3. Simpan File (Opsional, buat backup)
+    user_folder = os.path.join(DATASET_DIR, name)
+    os.makedirs(user_folder, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    img_path = os.path.join(user_folder, f"{timestamp}.jpg")
+    
+    with open(img_path, "wb") as f:
+        f.write(img_bytes)
+
+    # 4. Update Database
     if name in database:
+        # Average embedding (Hati-hati, ini bisa menurunkan akurasi jika foto jelek)
         old_emb = np.array(database[name], dtype=np.float32)
         new_emb = (old_emb + emb) / 2
         database[name] = new_emb.tolist()
@@ -107,12 +98,12 @@ async def register_face(
 
     return {
         "status": "success",
-        "message": f"Wajah {name} berhasil didaftarkan"
+        "message": f"Berhasil didaftarkan sebagai {name}",
+        "registered_name": name
     }
 
-
 # =====================================================
-# RECOGNIZE WAJAH
+# RECOGNIZE WAJAH (FIXED THRESHOLD)
 # =====================================================
 @app.post("/recognize", summary="Kenali wajah")
 async def recognize_face(file: UploadFile = File(...)):
@@ -120,56 +111,48 @@ async def recognize_face(file: UploadFile = File(...)):
     emb_input = get_embedding_from_image_bytes(img_bytes)
 
     if emb_input is None:
-        return {
+        return JSONResponse(content={
             "status": "failed",
             "message": "Wajah tidak terdeteksi"
-        }
+        }, status_code=400)
 
-    best_user = None
+    best_user = "Unknown"
     best_dist = float("inf")
 
-    print("\n📸 Wajah diterima")
-    print("👤 Total user:", len(database))
-
+    # Loop database
     for username, emb in database.items():
         emb_db = np.array(emb, dtype=np.float32)
         dist = np.linalg.norm(emb_input - emb_db)
-
-        print(f"🔍 {username} | distance = {dist}")
 
         if dist < best_dist:
             best_dist = dist
             best_user = username
 
-    threshold = 0.7  # DeepFace FaceNet (128 dim)
+    # =====================================================
+    # PERBAIKAN THRESHOLD DISINI
+    # =====================================================
+    # 0.6 = Standar
+    # 0.5 = Ketat (Saran saya gunakan ini agar orang lain tidak tembus)
+    # 0.4 = Sangat Ketat (Mungkin wajah sendiri pun kadang gagal jika sudut beda)
+    THRESHOLD = 0.5 
 
-    if best_user and best_dist < threshold:
+    print(f"🔍 Jarak terdekat: {best_dist} | User: {best_user}")
+
+    if best_dist < THRESHOLD:
         return {
             "status": "success",
             "user": best_user,
-            "distance": float(best_dist)
+            "distance": float(best_dist),
+            "match": True
         }
     else:
         return {
             "status": "unknown",
-            "distance": float(best_dist)
+            "message": "Wajah tidak dikenali (Tidak terdaftar)",
+            "distance": float(best_dist),
+            "match": False
         }
 
-
-# =====================================================
-# DEBUG DATABASE
-# =====================================================
-@app.get("/debug/db")
-def debug_db():
-    return {
-        "total_user": len(database),
-        "users": list(database.keys())
-    }
-
-
-# =====================================================
-# HEALTH CHECK
-# =====================================================
 @app.get("/")
 def root():
     return {"message": "Face Recognition API Running ✅"}

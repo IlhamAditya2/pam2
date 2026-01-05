@@ -2,11 +2,10 @@ fastapi
 uvicorn
 python-multipart
 numpy<2
-opencv-python-headless<4.11
+opencv-python-headless
 cmake
-dlib-bin
+dlib
 pydrive
 pillow
 requests
-click
-face_recognition_models
+face_recognition
